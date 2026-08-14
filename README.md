@@ -113,6 +113,35 @@ Servidor sobe em `http://localhost:3000`. O painel fica em `http://localhost:300
 
 ---
 
+## Novo: Manutenção / Bloqueio com mensagem própria
+
+Antes, quando você bloqueava um cliente (botão "Bloquear"), o app dele mostrava a
+mesma tela de "licença vencida" com QR Code de pagamento — mesmo que o motivo do
+bloqueio não tivesse nada a ver com pagamento (ex.: manutenção do sistema, ou você
+querendo tirar aquele cliente do ar por outro motivo).
+
+Agora existe um botão **"🛠️ Manutenção/Bloqueio"** em cada cliente (e um **"🛠️
+Manutenção geral"** no topo, que afeta todos de uma vez). Ele tem 3 opções:
+
+- **Normal** — volta ao funcionamento padrão (segue teste/pagamento normalmente).
+- **Manutenção** — trava o app com o título e a mensagem que você escrever, sem
+  mostrar cobrança nenhuma. Ideal pra quando você está atualizando o sistema.
+- **Bloqueio com mensagem própria** — mesma coisa, mas pra qualquer outro motivo de
+  bloqueio (em vez do "Bloquear" simples, que ainda existe e continua mostrando a
+  tela de cobrança).
+
+Esse modo **tem prioridade sobre tudo** — funciona mesmo se o cliente estiver com a
+licença paga e em dia, porque às vezes você precisa avisar geral independente de
+quem já pagou.
+
+⚠️ **Importante:** o backend agora *retorna* o status (`manutencao` ou
+`bloqueio_personalizado`) junto com o título e a mensagem que você escreveu, na
+resposta da API (`/api/licenca/status/:device_id` e `/api/licenca/registrar`). Mas
+quem decide **como desenhar a tela** é o aplicativo do cliente (o V8 Painel, nesse
+caso) — o app precisa ser atualizado pra checar esses dois novos status e mostrar
+o título/mensagem em vez da tela de QR Code/Pix quando eles aparecerem. Essa parte
+do app ainda precisa ser implementada separadamente.
+
 ## Como usar o Painel Administrativo
 
 Acesse `https://seu-app.onrender.com/admin` no navegador do computador ou celular.

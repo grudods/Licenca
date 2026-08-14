@@ -12,7 +12,7 @@
     }
     h1 { font-size: 20px; margin-bottom: 4px; }
     .sub { color: #949bad; font-size: 13px; margin-bottom: 20px; }
-    .resumo { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px; }
+    .resumo { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 22px; }
     .cartao { background: #12151d; border-radius: 12px; padding: 14px; text-align: center; }
     .cartao .num { font-size: 22px; font-weight: 700; }
     .cartao .lbl { font-size: 11.5px; color: #949bad; margin-top: 2px; }
@@ -38,6 +38,8 @@
     .tag-pago { background: rgba(35,133,52,0.2); color: #4ade80; }
     .tag-trial { background: rgba(230,119,0,0.2); color: #fbbf24; }
     .tag-expirado { background: rgba(220,38,38,0.2); color: #f87171; }
+    .tag-manutencao { background: rgba(29,99,184,0.22); color: #7dd3fc; }
+    .tag-bloqueio-personalizado { background: rgba(124,29,29,0.35); color: #fca5a5; }
     .tag-custom { background: rgba(124,58,237,0.25); color: #c4b5fd; margin-left: 4px; }
     .tag-alerta-ip { background: rgba(220,38,38,0.22); color: #fca5a5; margin-left: 4px; }
     .dias-inativo-ok { color: #4ade80; }
@@ -55,8 +57,17 @@
     .btn-bloquear { background: #dc2626; color: white; }
     .btn-desbloquear { background: #333a4a; color: white; }
     .btn-config { background: #1d63b8; color: white; }
+    .btn-modo-especial { background: #7c3aed; color: white; }
     .btn-historico { background: #333a4a; color: white; }
     .btn-apagar { background: #7f1d1d; color: #fca5a5; }
+    .modal select, .modal textarea {
+        width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #222633;
+        background: #0a0d12; color: white; font-size: 14px; font-family: inherit;
+    }
+    .modal textarea { resize: vertical; min-height: 70px; }
+    .checkbox-linha { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+    .checkbox-linha input { width: auto; }
+    .checkbox-linha label { margin: 0; font-size: 13px; color: #c7cbd6; }
     .device-id { font-size: 10.5px; color: #626b80; word-break: break-all; }
     #carregando, #erro { color: #949bad; padding: 20px 0; }
     #erro { color: #f87171; }
@@ -107,6 +118,7 @@
             <button class="aba-filtro" data-filtro="inativos" onclick="mudarFiltro('inativos')">⚪ Inativos</button>
         </div>
         <button class="btn-limpar-inativos" onclick="abrirLimpezaInativos()">🧹 Limpar quem sumiu</button>
+        <button class="btn-modo-especial" onclick="abrirModoEspecial(null)">🛠️ Manutenção geral</button>
     </div>
     <p id="contadorFiltro"></p>
 
@@ -152,6 +164,38 @@
         </div>
     </div>
 
+    <!-- Modal: modo especial (manutenção ou bloqueio com mensagem própria) -->
+    <div class="overlay" id="overlayModoEspecial">
+        <div class="modal">
+            <h3>🛠️ Manutenção / Bloqueio com mensagem</h3>
+            <p class="dica" id="nomeClienteModoEspecial"></p>
+            <p class="dica">Esse modo tem prioridade sobre qualquer outra regra — vale mesmo se a licença estiver paga e em dia. Enquanto estiver ativo, o app mostra só o título e a mensagem abaixo, sem cobrança nenhuma.</p>
+
+            <label>Modo</label>
+            <select id="selectModoEspecial">
+                <option value="normal">Normal (segue teste/pagamento normalmente)</option>
+                <option value="manutencao">Manutenção</option>
+                <option value="bloqueio_personalizado">Bloqueio com mensagem própria</option>
+            </select>
+
+            <label>Título exibido no app</label>
+            <input type="text" id="inputTituloModoEspecial" placeholder="Ex.: Em manutenção">
+
+            <label>Mensagem exibida no app</label>
+            <textarea id="inputMensagemModoEspecial" placeholder="Ex.: Estamos atualizando o sistema, voltamos em breve."></textarea>
+
+            <div class="checkbox-linha" id="linhaAplicarTodos" style="display:none">
+                <input type="checkbox" id="checkAplicarTodos">
+                <label for="checkAplicarTodos">Aplicar a todos os clientes, não só este</label>
+            </div>
+
+            <div class="modal-botoes">
+                <button class="btn-fechar-modal" onclick="fecharModais()">Cancelar</button>
+                <button class="btn-salvar-modal" onclick="salvarModoEspecial()">Salvar</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: histórico de pagamentos -->
     <div class="overlay" id="overlayHistorico">
         <div class="modal">
@@ -191,7 +235,9 @@
 
     function tagStatus(l) {
         let base;
-        if(l.status === 'pago') base = `<span class="tag tag-pago">✅ Pago (${l.dias_restantes}d)</span>`;
+        if(l.status === 'manutencao') base = `<span class="tag tag-manutencao">🛠️ Manutenção</span>`;
+        else if(l.status === 'bloqueio_personalizado') base = `<span class="tag tag-bloqueio-personalizado">🚫 ${l.titulo || 'Bloqueado'}</span>`;
+        else if(l.status === 'pago') base = `<span class="tag tag-pago">✅ Pago (${l.dias_restantes}d)</span>`;
         else if(l.status === 'trial') base = `<span class="tag tag-trial">🕐 Teste (${l.dias_restantes}d)</span>`;
         else base = `<span class="tag tag-expirado">🔒 ${l.bloqueado ? 'Bloqueado' : 'Expirado'}</span>`;
         const temCustom = l.dias_teste_customizado != null || l.dias_validade_customizado != null || l.preco_customizado != null;
@@ -251,6 +297,7 @@
                         : `<button class="btn-bloquear" onclick="bloquear('${l.device_id}')">Bloquear</button>`
                     }
                     <button class="btn-config" onclick="abrirConfig('${l.device_id}')">Config</button>
+                    <button class="btn-modo-especial" onclick="abrirModoEspecial('${l.device_id}')">🛠️ Manutenção/Bloqueio</button>
                     <button class="btn-historico" onclick="abrirHistorico('${l.device_id}')">Histórico</button>
                     <button class="btn-apagar" onclick="apagarCliente('${l.device_id}')">Apagar</button>
                 </td>
@@ -272,6 +319,7 @@
                 <div class="cartao"><div class="num" style="color:#4ade80">${dados.resumo.pagos}</div><div class="lbl">Pagos</div></div>
                 <div class="cartao"><div class="num" style="color:#fbbf24">${dados.resumo.em_teste}</div><div class="lbl">Em teste</div></div>
                 <div class="cartao"><div class="num" style="color:#f87171">${dados.resumo.expirados}</div><div class="lbl">Expirados</div></div>
+                <div class="cartao"><div class="num" style="color:#7dd3fc">${dados.resumo.modo_especial}</div><div class="lbl">Manutenção/Bloqueio</div></div>
             `;
             renderizarComBusca();
             document.getElementById('carregando').style.display = 'none';
@@ -326,6 +374,7 @@
         document.getElementById('overlayConfig').style.display = 'none';
         document.getElementById('overlayHistorico').style.display = 'none';
         document.getElementById('overlayLimpeza').style.display = 'none';
+        document.getElementById('overlayModoEspecial').style.display = 'none';
         deviceIdSelecionado = null;
     }
 
@@ -350,6 +399,59 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ dias_teste, dias_validade, preco })
         });
+        fecharModais();
+        carregar();
+    }
+
+    function abrirModoEspecial(deviceId) {
+        deviceIdSelecionado = deviceId;
+        const nomeEl = document.getElementById('nomeClienteModoEspecial');
+        const checkTodos = document.getElementById('checkAplicarTodos');
+        if (deviceId) {
+            const cliente = TODAS.find(l => l.device_id === deviceId);
+            nomeEl.textContent = 'Cliente: ' + (cliente?.nome || deviceId);
+            document.getElementById('selectModoEspecial').value = cliente?.modo_especial || 'normal';
+            document.getElementById('inputTituloModoEspecial').value = cliente?.titulo_personalizado || '';
+            document.getElementById('inputMensagemModoEspecial').value = cliente?.mensagem_personalizada || '';
+            checkTodos.checked = false;
+            checkTodos.disabled = false;
+        } else {
+            nomeEl.textContent = '⚠️ Isso vai afetar TODOS os clientes cadastrados.';
+            document.getElementById('selectModoEspecial').value = 'manutencao';
+            document.getElementById('inputTituloModoEspecial').value = '';
+            document.getElementById('inputMensagemModoEspecial').value = '';
+            checkTodos.checked = true;
+            checkTodos.disabled = true;
+        }
+        document.getElementById('linhaAplicarTodos').style.display = 'flex';
+        document.getElementById('overlayModoEspecial').style.display = 'flex';
+    }
+
+    async function salvarModoEspecial() {
+        const modo = document.getElementById('selectModoEspecial').value;
+        const titulo = document.getElementById('inputTituloModoEspecial').value;
+        const mensagem = document.getElementById('inputMensagemModoEspecial').value;
+        const aplicarTodos = document.getElementById('checkAplicarTodos').checked;
+
+        if (modo !== 'normal' && !titulo && !mensagem) {
+            if (!confirm('Você não preencheu título nem mensagem — o app vai mostrar um texto padrão genérico. Continuar mesmo assim?')) return;
+        }
+
+        if (aplicarTodos) {
+            if (!confirm('Isso vai aplicar esse modo a TODOS os clientes cadastrados agora. Confirma?')) return;
+            await fetch('/api/admin/licencas/modo-especial-todos', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ modo, titulo, mensagem })
+            });
+        } else {
+            if (!deviceIdSelecionado) { alert('Selecione um cliente pela lista, ou marque "Aplicar a todos".'); return; }
+            await fetch(`/api/admin/licencas/${deviceIdSelecionado}/modo-especial`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ modo, titulo, mensagem })
+            });
+        }
         fecharModais();
         carregar();
     }

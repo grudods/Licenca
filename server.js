@@ -74,7 +74,10 @@ async function obterOuCriarLicenca(deviceId, nome, telefone, ip) {
             dias_teste_customizado: null,
             dias_validade_customizado: null,
             preco_customizado: null,
-            historico_pagamentos: []
+            historico_pagamentos: [],
+            modo_especial: null,
+            titulo_personalizado: null,
+            mensagem_personalizada: null
         };
     } else {
         db.licencas[deviceId].ultima_verificacao = agora;
@@ -91,6 +94,25 @@ function calcularStatus(licenca) {
     const MS_DIA = 24 * 60 * 60 * 1000;
     const diasTesteEfetivo = licenca.dias_teste_customizado ?? DIAS_TESTE_GRATIS;
     const diasValidadeEfetivo = licenca.dias_validade_customizado ?? DIAS_VALIDADE_LICENCA;
+
+    // Modo especial (manutenção ou bloqueio com mensagem própria) tem prioridade sobre
+    // qualquer outra regra — vale mesmo se o cliente estiver com licença paga em dia.
+    if (licenca.modo_especial === 'manutencao') {
+        return {
+            status: 'manutencao',
+            dias_restantes: 0,
+            titulo: licenca.titulo_personalizado || 'Em manutenção',
+            mensagem: licenca.mensagem_personalizada || 'Estamos em manutenção. Voltamos em breve.'
+        };
+    }
+    if (licenca.modo_especial === 'bloqueio_personalizado') {
+        return {
+            status: 'bloqueio_personalizado',
+            dias_restantes: 0,
+            titulo: licenca.titulo_personalizado || 'Acesso bloqueado',
+            mensagem: licenca.mensagem_personalizada || 'Entre em contato para mais informações.'
+        };
+    }
 
     if (licenca.bloqueado) {
         return { status: 'expirado', dias_restantes: 0, motivo: 'bloqueado_pelo_admin' };
@@ -281,7 +303,7 @@ app.get('/api/admin/licencas', exigirAdmin, async (req, res) => {
     const agora = Date.now();
     const MS_DIA = 24 * 60 * 60 * 1000;
 
-    const prioridadeStatus = { pago: 0, trial: 1, expirado: 2 };
+    const prioridadeStatus = { manutencao: -1, bloqueio_personalizado: -1, pago: 0, trial: 1, expirado: 2 };
 
     const lista = todas
         .map(l => {
@@ -304,7 +326,8 @@ app.get('/api/admin/licencas', exigirAdmin, async (req, res) => {
         total: lista.length,
         pagos: lista.filter(l => l.status === 'pago').length,
         em_teste: lista.filter(l => l.status === 'trial').length,
-        expirados: lista.filter(l => l.status === 'expirado').length
+        expirados: lista.filter(l => l.status === 'expirado').length,
+        modo_especial: lista.filter(l => l.status === 'manutencao' || l.status === 'bloqueio_personalizado').length
     };
     res.json({ resumo, licencas: lista, banco_conectado: !!(UPSTASH_URL && UPSTASH_TOKEN) });
 });
@@ -358,6 +381,36 @@ app.post('/api/admin/licencas/:device_id/config', exigirAdmin, async (req, res) 
     licenca.preco_customizado = (preco === '' || preco === null || preco === undefined) ? null : Number(preco);
     await salvarDB(db);
     res.json({ ok: true, ...calcularStatus(licenca) });
+});
+
+// Define (ou remove) o modo especial de UM cliente: manutenção, bloqueio com mensagem
+// própria, ou volta ao normal (segue as regras padrão de teste/pagamento).
+app.post('/api/admin/licencas/:device_id/modo-especial', exigirAdmin, async (req, res) => {
+    const db = await lerDB();
+    const licenca = db.licencas[req.params.device_id];
+    if (!licenca) return res.status(404).json({ erro: 'Licença não encontrada' });
+    const { modo, titulo, mensagem } = req.body || {};
+    licenca.modo_especial = (!modo || modo === 'normal') ? null : modo;
+    licenca.titulo_personalizado = titulo || null;
+    licenca.mensagem_personalizada = mensagem || null;
+    await salvarDB(db);
+    res.json({ ok: true, ...calcularStatus(licenca) });
+});
+
+// Mesma coisa, mas aplica pra TODOS os clientes de uma vez — útil pra manutenção geral
+// do sistema (tira todo mundo do ar com a mesma mensagem, de um jeito só).
+app.post('/api/admin/licencas/modo-especial-todos', exigirAdmin, async (req, res) => {
+    const { modo, titulo, mensagem } = req.body || {};
+    const db = await lerDB();
+    const modoFinal = (!modo || modo === 'normal') ? null : modo;
+    const ids = Object.keys(db.licencas);
+    for (const id of ids) {
+        db.licencas[id].modo_especial = modoFinal;
+        db.licencas[id].titulo_personalizado = titulo || null;
+        db.licencas[id].mensagem_personalizada = mensagem || null;
+    }
+    await salvarDB(db);
+    res.json({ ok: true, afetados: ids.length });
 });
 
 app.delete('/api/admin/licencas/:device_id', exigirAdmin, async (req, res) => {
